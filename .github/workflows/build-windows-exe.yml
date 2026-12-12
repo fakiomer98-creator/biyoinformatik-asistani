@@ -18,7 +18,34 @@ jobs:
       - name: Depo dosyalarini al
         uses: actions/checkout@v4
 
-      - name: Miniforge3 kur
+      - name: Resmi Python 3.12 kur (temiz ortam)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python kutuphanelerini kur ve dogrula
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m venv .venv
+          $VenvPy = ".\.venv\Scripts\python.exe"
+
+          & $VenvPy -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $VenvPy -m pip install "PySide6>=6.8,<6.10" rdkit biopython pandas openpyxl matplotlib numpy pubchempy pyinstaller
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & $VenvPy -c "import PySide6.QtCore, PySide6.QtWebEngineWidgets, rdkit, Bio, pandas, openpyxl, matplotlib, pubchempy; print('Tum Python modulleri basariyla yuklendi!')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: PyInstaller ile Windows uygulamasini derle
+        run: |
+          $ErrorActionPreference = "Stop"
+          $VenvPy = ".\.venv\Scripts\python.exe"
+          & $VenvPy -m PyInstaller --noconfirm --clean ncbi_desktop.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: OpenBabel icin izole Miniforge3 kur
         uses: conda-incubator/setup-miniconda@v3
         with:
           miniforge-version: latest
@@ -28,56 +55,6 @@ jobs:
           channels: conda-forge
           channel-priority: strict
 
-      - name: Conda ortami ve kutuphaneleri kur
-        run: |
-          $ErrorActionPreference = "Stop"
-          $CondaBase = $env:CONDA
-          if (-not $CondaBase) {
-            $CondaBase = (conda info --base).Trim()
-          }
-          Write-Host "Conda base: $CondaBase"
-
-          $MambaExe = Join-Path $CondaBase "Library\bin\mamba.exe"
-          $MambaBat = Join-Path $CondaBase "condabin\mamba.bat"
-          $CondaBat = Join-Path $CondaBase "condabin\conda.bat"
-
-          # matplotlib yerine matplotlib-base kurulur ki Conda Qt6/PyQt yukleyip PySide6 ile cakismasin
-          if (Test-Path $MambaExe) {
-            & $MambaExe create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
-          } elseif (Test-Path $MambaBat) {
-            & $MambaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
-          } else {
-            & $CondaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
-          }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          $EnvDir = Join-Path $CondaBase "envs\bio-build"
-          $EnvPython = Join-Path $EnvDir "python.exe"
-
-          & $EnvPython -m pip install --upgrade pip
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          & $EnvPython -m pip install PySide6 pubchempy pyinstaller
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-          & $EnvPython -c "from PySide6.QtCore import QLibraryInfo; print('Qt Translations:', QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: PyInstaller ile Windows uygulamasini derle
-        run: |
-          $ErrorActionPreference = "Stop"
-          $CondaBase = $env:CONDA
-          if (-not $CondaBase) {
-            $CondaBase = (conda info --base).Trim()
-          }
-          $EnvDir = Join-Path $CondaBase "envs\bio-build"
-          $EnvPython = Join-Path $EnvDir "python.exe"
-          $PySideDir = Join-Path $EnvDir "Lib\site-packages\PySide6"
-          $env:PATH = "$PySideDir;$EnvDir;$EnvDir\Scripts;$env:PATH;$EnvDir\Library\bin"
-
-          & $EnvPython -m PyInstaller --noconfirm --clean ncbi_desktop.spec
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: AutoDock Vina v1.2.7, OpenBabel ve 3Dmol.js ekle
         run: |
           $ErrorActionPreference = "Stop"
@@ -85,6 +62,20 @@ jobs:
           if (-not $CondaBase) {
             $CondaBase = (conda info --base).Trim()
           }
+
+          $MambaExe = Join-Path $CondaBase "Library\bin\mamba.exe"
+          $MambaBat = Join-Path $CondaBase "condabin\mamba.bat"
+          $CondaBat = Join-Path $CondaBase "condabin\conda.bat"
+
+          if (Test-Path $MambaExe) {
+            & $MambaExe create -n ob-only -c conda-forge --override-channels -y openbabel
+          } elseif (Test-Path $MambaBat) {
+            & $MambaBat create -n ob-only -c conda-forge --override-channels -y openbabel
+          } else {
+            & $CondaBat create -n ob-only -c conda-forge --override-channels -y openbabel
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           $DistDir = "dist\BiyoinformatikAsistani"
           $BinDir = Join-Path $DistDir "bin"
           $ShareDir = Join-Path $DistDir "share\openbabel"
@@ -94,8 +85,8 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe" -OutFile (Join-Path $BinDir "vina.exe") -UseBasicParsing
           Invoke-WebRequest -Uri "https://3Dmol.org/build/3Dmol-min.js" -OutFile (Join-Path $DistDir "3Dmol-min.js") -UseBasicParsing
 
-          $EnvLibBin = Join-Path $CondaBase "envs\bio-build\Library\bin"
-          $EnvShareOB = Join-Path $CondaBase "envs\bio-build\Library\share\openbabel"
+          $EnvLibBin = Join-Path $CondaBase "envs\ob-only\Library\bin"
+          $EnvShareOB = Join-Path $CondaBase "envs\ob-only\Library\share\openbabel"
 
           Copy-Item -Path (Join-Path $EnvLibBin "obabel.exe") -Destination $BinDir -Force
           Get-ChildItem -Path $EnvLibBin -Filter "*.obf" | Copy-Item -Destination $BinDir -Force
@@ -107,7 +98,9 @@ jobs:
           $env:BABEL_LIBDIR = (Resolve-Path $BinDir).Path
           $env:BABEL_DATADIR = (Resolve-Path $ShareDir).Path
           & (Join-Path $BinDir "vina.exe") --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $BinDir "obabel.exe") -V
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Inno Setup ile tek tikla Setup.exe olustur
         run: |
