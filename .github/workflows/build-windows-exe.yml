@@ -1,0 +1,89 @@
+name: Windows Setup.exe Derle
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows-installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Depo dosyalarini al
+        uses: actions/checkout@v4
+
+      - name: Miniforge3 ve bilimsel kutuphaneleri kur
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          auto-update-conda: false
+          activate-environment: bio-build
+          python-version: "3.12"
+          channels: conda-forge
+          channel-priority: strict
+
+      - name: Conda paketlerini yukle (RDKit, OpenBabel, Biopython, Pandas)
+        shell: cmd /C call {0}
+        run: |
+          call conda activate bio-build
+          mamba install -y -c conda-forge openbabel rdkit biopython pandas openpyxl matplotlib numpy
+          python -m pip install --upgrade pip
+          python -m pip install PySide6 pubchempy pyinstaller
+
+      - name: PyInstaller ile Windows uygulamasini derle
+        shell: cmd /C call {0}
+        run: |
+          call conda activate bio-build
+          pyinstaller --noconfirm --clean ncbi_desktop.spec
+
+      - name: AutoDock Vina v1.2.7, OpenBabel ve 3Dmol.js ekle
+        run: |
+          $DistDir = "dist\BiyoinformatikAsistani"
+          $BinDir = Join-Path $DistDir "bin"
+          $ShareDir = Join-Path $DistDir "share\openbabel"
+          New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+          New-Item -ItemType Directory -Force -Path $ShareDir | Out-Null
+
+          # 1. Resmi AutoDock Vina v1.2.7 Windows binary
+          Invoke-WebRequest -Uri "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe" -OutFile (Join-Path $BinDir "vina.exe") -UseBasicParsing
+
+          # 2. Yerel 3Dmol.js
+          Invoke-WebRequest -Uri "https://3Dmol.org/build/3Dmol-min.js" -OutFile (Join-Path $DistDir "3Dmol-min.js") -UseBasicParsing
+
+          # 3. Conda ortamindan obabel.exe, eklentiler (*.obf), DLL'ler ve data dosyalari
+          $CondaPrefix = & cmd /c "conda info --base"
+          $EnvLibBin = Join-Path $CondaPrefix "envs\bio-build\Library\bin"
+          $EnvShareOB = Join-Path $CondaPrefix "envs\bio-build\Library\share\openbabel"
+
+          Copy-Item -Path (Join-Path $EnvLibBin "obabel.exe") -Destination $BinDir -Force
+          Get-ChildItem -Path $EnvLibBin -Filter "*.obf" | Copy-Item -Destination $BinDir -Force
+          Get-ChildItem -Path $EnvLibBin -Filter "*.dll" | Copy-Item -Destination $BinDir -Force
+          if (Test-Path $EnvShareOB) {
+            Copy-Item -Path "$EnvShareOB\*" -Destination $ShareDir -Recurse -Force
+          }
+
+          # 4. Paket ici binary dogrulama testi
+          $env:BABEL_LIBDIR = (Resolve-Path $BinDir).Path
+          $env:BABEL_DATADIR = (Resolve-Path $ShareDir).Path
+          & (Join-Path $BinDir "vina.exe") --version
+          & (Join-Path $BinDir "obabel.exe") -V
+
+      - name: Inno Setup ile tek tikla Setup.exe olustur
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc setup.iss
+          Get-ChildItem -Path "installer_out"
+
+      - name: Biyoinformatik_Asistani_Setup.exe ciktisini yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Biyoinformatik_Asistani_Setup_EXE
+          path: installer_out/Biyoinformatik_Asistani_Setup.exe
+          retention-days: 30
