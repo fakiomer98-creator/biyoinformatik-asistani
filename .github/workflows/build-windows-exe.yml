@@ -41,12 +41,13 @@ jobs:
           $MambaBat = Join-Path $CondaBase "condabin\mamba.bat"
           $CondaBat = Join-Path $CondaBase "condabin\conda.bat"
 
+          # matplotlib yerine matplotlib-base kurulur ki Conda Qt6/PyQt yukleyip PySide6 ile cakismasin
           if (Test-Path $MambaExe) {
-            & $MambaExe create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+            & $MambaExe create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
           } elseif (Test-Path $MambaBat) {
-            & $MambaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+            & $MambaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
           } else {
-            & $CondaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+            & $CondaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib-base numpy
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -59,6 +60,9 @@ jobs:
           & $EnvPython -m pip install PySide6 pubchempy pyinstaller
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          & $EnvPython -c "from PySide6.QtCore import QLibraryInfo; print('Qt Translations:', QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: PyInstaller ile Windows uygulamasini derle
         run: |
           $ErrorActionPreference = "Stop"
@@ -68,7 +72,8 @@ jobs:
           }
           $EnvDir = Join-Path $CondaBase "envs\bio-build"
           $EnvPython = Join-Path $EnvDir "python.exe"
-          $env:PATH = "$EnvDir;$EnvDir\Scripts;$EnvDir\Library\bin;$env:PATH"
+          $PySideDir = Join-Path $EnvDir "Lib\site-packages\PySide6"
+          $env:PATH = "$PySideDir;$EnvDir;$EnvDir\Scripts;$env:PATH;$EnvDir\Library\bin"
 
           & $EnvPython -m PyInstaller --noconfirm --clean ncbi_desktop.spec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
