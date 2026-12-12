@@ -2,7 +2,9 @@ name: Windows Setup.exe Derle
 
 on:
   push:
-    branches: [ main, master ]
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 jobs:
@@ -22,33 +24,62 @@ jobs:
           miniforge-version: latest
           auto-update-conda: false
           auto-activate-base: false
-          channels: conda-forge
           conda-remove-defaults: true
+          channels: conda-forge
+          channel-priority: strict
 
-      - name: Ortam ve kutuphaneleri kur
+      - name: Conda ortami ve kutuphaneleri kur
         run: |
+          $ErrorActionPreference = "Stop"
           $CondaBase = $env:CONDA
-          $Mamba = Join-Path $CondaBase "Scripts\mamba.exe"
-          $Conda = Join-Path $CondaBase "Scripts\conda.exe"
-          $Solver = if (Test-Path $Mamba) { $Mamba } else { $Conda }
-          & $Solver create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+          if (-not $CondaBase) {
+            $CondaBase = (conda info --base).Trim()
+          }
+          Write-Host "Conda base: $CondaBase"
+
+          $MambaExe = Join-Path $CondaBase "Library\bin\mamba.exe"
+          $MambaBat = Join-Path $CondaBase "condabin\mamba.bat"
+          $CondaBat = Join-Path $CondaBase "condabin\conda.bat"
+
+          if (Test-Path $MambaExe) {
+            & $MambaExe create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+          } elseif (Test-Path $MambaBat) {
+            & $MambaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+          } else {
+            & $CondaBat create -n bio-build -c conda-forge --override-channels -y python=3.12 openbabel rdkit biopython pandas openpyxl matplotlib numpy
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $EnvPython = Join-Path $CondaBase "envsio-build\python.exe"
+
+          $EnvDir = Join-Path $CondaBase "envs\bio-build"
+          $EnvPython = Join-Path $EnvDir "python.exe"
+
           & $EnvPython -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           & $EnvPython -m pip install PySide6 pubchempy pyinstaller
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: PyInstaller ile Windows uygulamasini derle
         run: |
+          $ErrorActionPreference = "Stop"
           $CondaBase = $env:CONDA
-          $EnvDir = Join-Path $CondaBase "envsio-build"
+          if (-not $CondaBase) {
+            $CondaBase = (conda info --base).Trim()
+          }
+          $EnvDir = Join-Path $CondaBase "envs\bio-build"
           $EnvPython = Join-Path $EnvDir "python.exe"
-          $env:PATH = "$EnvDir;$EnvDir\Libraryin;$EnvDir\Scripts;$env:PATH"
+          $env:PATH = "$EnvDir;$EnvDir\Scripts;$EnvDir\Library\bin;$env:PATH"
+
           & $EnvPython -m PyInstaller --noconfirm --clean ncbi_desktop.spec
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: AutoDock Vina v1.2.7, OpenBabel ve 3Dmol.js ekle
         run: |
+          $ErrorActionPreference = "Stop"
+          $CondaBase = $env:CONDA
+          if (-not $CondaBase) {
+            $CondaBase = (conda info --base).Trim()
+          }
           $DistDir = "dist\BiyoinformatikAsistani"
           $BinDir = Join-Path $DistDir "bin"
           $ShareDir = Join-Path $DistDir "share\openbabel"
@@ -58,8 +89,8 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/ccsb-scripps/AutoDock-Vina/releases/download/v1.2.7/vina_1.2.7_win.exe" -OutFile (Join-Path $BinDir "vina.exe") -UseBasicParsing
           Invoke-WebRequest -Uri "https://3Dmol.org/build/3Dmol-min.js" -OutFile (Join-Path $DistDir "3Dmol-min.js") -UseBasicParsing
 
-          $EnvLibBin = Join-Path $env:CONDA "envsio-build\Libraryin"
-          $EnvShareOB = Join-Path $env:CONDA "envsio-build\Library\share\openbabel"
+          $EnvLibBin = Join-Path $CondaBase "envs\bio-build\Library\bin"
+          $EnvShareOB = Join-Path $CondaBase "envs\bio-build\Library\share\openbabel"
 
           Copy-Item -Path (Join-Path $EnvLibBin "obabel.exe") -Destination $BinDir -Force
           Get-ChildItem -Path $EnvLibBin -Filter "*.obf" | Copy-Item -Destination $BinDir -Force
@@ -75,6 +106,7 @@ jobs:
 
       - name: Inno Setup ile tek tikla Setup.exe olustur
         run: |
+          $ErrorActionPreference = "Stop"
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y
